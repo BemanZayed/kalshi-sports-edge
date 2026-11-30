@@ -9,6 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_SIGNAL_COLUMNS = [
     "signal_id",
     "source_run_id",
+    "article_id",
     "event_ticker",
     "market_ticker",
     "outcome_role",
@@ -17,6 +18,9 @@ REQUIRED_SIGNAL_COLUMNS = [
     "estimated_edge",
     "entry_price",
     "action",
+    "preview_published_utc",
+    "price_snapshot_utc",
+    "fee_per_contract",
     "model_version",
     "features_version",
     "created_at_utc",
@@ -77,6 +81,11 @@ def validate_signal_row(
         errors="coerce",
     )
 
+    fee_per_contract = pd.to_numeric(
+        row["fee_per_contract"],
+        errors="coerce",
+    )
+
     if not (
         0.0 <= model_probability <= 1.0
     ):
@@ -105,10 +114,19 @@ def validate_signal_row(
     ):
         reasons.append("invalid_outcome_role")
 
-    expected_edge = (
-        model_probability
-        - market_implied_probability
-    )
+    # Edge is computed from the side actually being bought:
+    # buy_yes: model above market -> model - market
+    # buy_no:  model below market -> market - model
+    if row["action"] == "buy_yes":
+        expected_edge = (
+            model_probability
+            - market_implied_probability
+        )
+    else:  # buy_no
+        expected_edge = (
+            market_implied_probability
+            - model_probability
+        )
 
     if pd.isna(estimated_edge):
         reasons.append("missing_estimated_edge")
@@ -117,6 +135,9 @@ def validate_signal_row(
 
     if estimated_edge < minimum_edge:
         reasons.append("edge_below_minimum")
+
+    if pd.isna(fee_per_contract) or fee_per_contract < 0:
+        reasons.append("invalid_fee_per_contract")
 
     return not reasons, reasons
 

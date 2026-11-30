@@ -16,6 +16,7 @@ orders, use real money, or send orders to Kalshi Demo.**
 | Research calendar builder | Working |
 | Market snapshot processing | Working |
 | Candidate-market audit | Working |
+| Historical dataset (football + tennis) | Working |
 | Paper-trading engine | Built, but inactive |
 | Model integration | Not connected yet |
 | Mock positions | Zero |
@@ -130,6 +131,7 @@ kalshi-sports-edge/
 │   │   └── dashboard.py
 │   ├── fixtures/
 │   └── tennis/
+├── tests/
 ├── data/
 │   ├── raw/                 # local only; not committed
 │   ├── processed/           # local only; not committed
@@ -139,21 +141,33 @@ kalshi-sports-edge/
 └── logs/                    # local only; not committed
 ```
 
+## Running commands
+
+All commands use relative paths and `python -m` so they work on any machine.
+Run them from the project root:
+
+```bat
+python -m src.kalshi.collect_events
+python -m src.kalshi.build_research_calendar
+python -m src.kalshi.simulator_candidate_audit
+python -m src.kalshi.signal_builder
+python -m src.kalshi.paper_engine
+python -m src.kalshi.dashboard
+```
+
+Or use the batch script:
+
+```bat
+scripts\run_kalshi_collection.bat
+```
+
 ## Kalshi collection
 
 The collector requests selected football and tennis event series from Kalshi
 and saves the raw API responses locally.
 
-Run:
-
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\collect_events.py"
-```
-
-Or use:
-
-```bat
-"C:\Users\besho\Documents\kalshi-sports-edge\scripts\run_kalshi_collection.bat"
+python -m src.kalshi.collect_events
 ```
 
 Raw responses are saved under:
@@ -179,7 +193,7 @@ retry behavior, and research window.
 After a collection run, build the processed research calendar:
 
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\build_research_calendar.py"
+python -m src.kalshi.build_research_calendar
 ```
 
 This creates files such as:
@@ -207,10 +221,8 @@ The candidate audit is read-only. It evaluates market snapshots against
 strategy rules such as price range, spread, volume, open interest, and schedule
 window.
 
-Run:
-
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\simulator_candidate_audit.py"
+python -m src.kalshi.simulator_candidate_audit
 ```
 
 Outputs are saved under:
@@ -239,6 +251,7 @@ Each signal should contain:
 ```text
 signal_id
 source_run_id
+article_id
 event_ticker
 market_ticker
 outcome_role
@@ -247,21 +260,32 @@ market_implied_probability
 estimated_edge
 entry_price
 action
+preview_published_utc
+price_snapshot_utc
+fee_per_contract
 model_version
 features_version
 created_at_utc
 ```
 
+Edge is computed from the side being bought:
+
+- `buy_yes`: `estimated_edge = model_probability - market_implied_probability`
+- `buy_no`: `estimated_edge = market_implied_probability - model_probability`
+
+A signal passes validation only if `estimated_edge >= 0.03` (the configured
+minimum edge).
+
 The signal builder validates the signal file:
 
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\signal_builder.py"
+python -m src.kalshi.signal_builder
 ```
 
 The paper engine performs a dry run:
 
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\paper_engine.py"
+python -m src.kalshi.paper_engine
 ```
 
 While integration is disabled, both commands refuse to process signals or
@@ -289,6 +313,8 @@ reviewed.
 
 ## Football-Data token
 
+This token is only needed for the live collector and research calendar. It is not required for the historical Kalshi dataset (src/kalshi/history.py and src/kalshi/build_history_tables.py), which uses only Kalshi's public API.
+
 The project uses a Football-Data API token for fixture and results data.
 
 The token is stored locally at:
@@ -314,10 +340,8 @@ one.
 
 ## Dashboard
 
-Run:
-
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\dashboard.py"
+python -m src.kalshi.dashboard
 ```
 
 The dashboard shows:
@@ -346,7 +370,7 @@ pip install -r requirements.txt
 5. Run the dashboard first:
 
 ```bat
-"C:\Users\besho\anaconda3\envs\kalshi-sports-edge\python.exe" "C:\Users\besho\Documents\kalshi-sports-edge\src\kalshi\dashboard.py"
+python -m src.kalshi.dashboard
 ```
 
 6. Do not run the collector unnecessarily; it creates a new raw run folder.
@@ -422,6 +446,113 @@ archive/archive_manifest.json
 ```
 
 Raw API responses in `data/raw/` were not moved or modified.
+
+## Historical Kalshi dataset
+
+A separate historical dataset was built for backtesting and research. It
+contains market-level metadata and hourly price candles for selected football
+and tennis series.
+
+### Series covered
+
+Football:
+
+- `KXEPLGAME` (Premier League)
+- `KXEFLCHAMPIONSHIPGAME` (EFL Championship)
+- `KXBUNDESLIGAGAME` (Bundesliga)
+- `KXLALIGAGAME` (La Liga)
+- `KXSERIEAGAME` (Serie A)
+- `KXLIGUE1GAME` (Ligue 1)
+
+Tennis:
+
+- `KXATPMATCH` (ATP)
+- `KXWTAMATCH` (WTA)
+
+### Date windows
+
+- Football: markets from 2025-07-01 onward. This covers the full 2025/26
+  season (which began in August 2025) plus the 2026/27 season to date.
+- Tennis: markets from 2026-01-01 onward, matching the requested analysis
+  window.
+
+Raw tennis data was downloaded from 2025-01-01 onward, so earlier tennis
+history is already stored locally in `data/raw/kalshi/history/` if it is ever
+needed. The processed tennis CSVs currently use the 2026 window only.
+
+### Output files
+
+The historical dataset produces four CSV files under
+`data/processed/history/`:
+
+- `kalshi_markets_football.csv` — one row per market
+- `kalshi_hourly_football.csv` — one row per hourly candle per market
+- `kalshi_markets_tennis.csv` — one row per market
+- `kalshi_hourly_tennis.csv` — one row per hourly candle per market
+
+Market files contain event ticker, market ticker, series, sport, tier,
+outcome role, competitor names, kickoff time and source, open/close times,
+and final result.
+
+Hourly files contain the market ticker, candle end timestamp, best bid, best
+ask, last trade price, volume, open interest, spread, midpoint, a
+`has_quote` flag, minutes to kickoff, and a `pre_kickoff` flag.
+
+### How the data was collected
+
+The downloader (`src/kalshi/history.py`) requested settled markets from the
+selected series, then downloaded the milestone and hourly-candle files for
+each market. Raw JSON responses are stored under:
+
+```text
+data/raw/kalshi/history/
+```
+
+The downloader supports resume, retries, and atomic writes. In the completed
+run it downloaded 2,970 events with zero errors.
+
+### How the data was cleaned
+
+The builder (`src/kalshi/build_history_tables.py`) joined markets to their
+milestone files and candle files, then applied the following checks:
+
+- Every market has a candle file.
+- Every candle file has at least one candle (with a small number of known
+  exceptions noted below).
+- No duplicate hourly rows per market.
+- No crossed quotes (bid never above ask).
+- Every football event has exactly `home`, `away`, and `draw` roles.
+- Every tennis event has exactly `player_1` and `player_2` roles.
+- Kickoff times are taken from Kalshi milestones, labelled either
+  `milestone` or `milestone_rescheduled`.
+- Markets with no quotes in a given hour are kept but flagged with
+  `has_quote = false`.
+
+For any timestamp, the candle used is the last one at or before that
+timestamp, so there is no lookahead bias in downstream analysis.
+
+### Known caveats
+
+- Football has 4,485 hourly rows without quotes (early thin markets before
+  kickoff).
+- Tennis has 3,282 hourly rows without quotes for the same reason.
+- Four tennis markets have empty candle lists (likely cancelled matches):
+  two 2026 WTA events (`KXWTAMATCH-26OCT21QURALK`, `KXWTAMATCH-26OCT21SAGALD`)
+  and two 2025 events outside the current tennis window.
+- Eight tennis events were excluded from the processed CSVs: six ATP events
+  with no milestone data (12 markets) and two WTA events with a strike ID
+  mismatch (4 markets). These are excluded rather than flagged so the
+  remaining dataset is fully clean.
+
+### Final counts
+
+| Sport | Markets | Hourly rows | Events excluded | Issues |
+|---|---|---|---|---|
+| Football | 8,910 | 1,760,151 | 0 | None |
+| Tennis | 15,478 | 546,549 | 8 | 4 markets with no candles |
+
+Validation passed for both sports: no duplicates, no crossed quotes, no
+missing candle files, and correct role counts for every included event.
 
 ## Next steps
 
