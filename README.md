@@ -453,6 +453,12 @@ A separate historical dataset was built for backtesting and research. It
 contains market-level metadata and hourly price candles for selected football
 and tennis series.
 
+### Getting the data
+
+The CSVs are not stored in Git. Download `kalshi_history_csvs.zip` from the
+[v1.0.0-history release](https://github.com/BemanZayed/kalshi-sports-edge/releases/tag/v1.0.0-history)
+and unzip it into `data/processed/history/`.
+
 ### Series covered
 
 Football:
@@ -476,6 +482,10 @@ Tennis:
 - Tennis: markets from 2026-01-01 onward, matching the requested analysis
   window.
 
+Actual kickoff ranges in the processed files: football 2025-08-15 to
+2026-11-29 (about 2,169 matches in 2025/26 and about 801 in 2026/27 to date);
+tennis 2026-01-02 to 2026-11-22.
+
 Raw tennis data was downloaded from 2025-01-01 onward, so earlier tennis
 history is already stored locally in `data/raw/kalshi/history/` if it is ever
 needed. The processed tennis CSVs currently use the 2026 window only.
@@ -495,8 +505,11 @@ outcome role, competitor names, kickoff time and source, open/close times,
 and final result.
 
 Hourly files contain the market ticker, candle end timestamp, best bid, best
-ask, last trade price, volume, open interest, spread, midpoint, a
+ask, last trade price, volume, open interest, spread, mid, a
 `has_quote` flag, minutes to kickoff, and a `pre_kickoff` flag.
+
+Hourly files include candles after kickoff. Filter `pre_kickoff = true` for the
+market-open-to-kickoff window.
 
 ### How the data was collected
 
@@ -533,12 +546,12 @@ timestamp, so there is no lookahead bias in downstream analysis.
 
 ### Known caveats
 
-- Football has 4,485 hourly rows without quotes (early thin markets before
-  kickoff).
-- Tennis has 3,282 hourly rows without quotes for the same reason.
-- Four tennis markets have empty candle lists (likely cancelled matches):
-  two 2026 WTA events (`KXWTAMATCH-26OCT21QURALK`, `KXWTAMATCH-26OCT21SAGALD`)
-  and two 2025 events outside the current tennis window.
+- Football has 4,485 hourly rows and tennis has 3,282 with no bid or ask
+  (`has_quote = false`). Use `has_quote` to filter them if you need a quote.
+- Four tennis markets (two WTA events on 2026-10-21: `KXWTAMATCH-26OCT21QURALK`
+  and `KXWTAMATCH-26OCT21SAGALD`) have no hourly rows. Both matches were played and
+  settled, but the markets opened about 2 minutes before kickoff and closed
+  within an hour, so no hourly candle exists. They are kept in the markets file.
 - Eight tennis events were excluded from the processed CSVs: six ATP events
   with no milestone data (12 markets) and two WTA events with a strike ID
   mismatch (4 markets). These are excluded rather than flagged so the
@@ -556,11 +569,10 @@ missing candle files, and correct role counts for every included event.
 
 ## Next steps
 
-1. Review and finalize the README and repository structure.
-2. Initialize Git and inspect `git status` before the first commit.
-3. Create an initial commit containing only code, configuration, and docs.
-4. Connect the modeling project through `data/integration/model_signals.csv`.
-5. Validate signals with the signal builder.
-6. Run the paper engine in dry-run mode.
-7. Only after team review, enable mock-position creation.
-8. Build a separate settlement process using verified actual results.
+1. Port the downloader and builder into the team repo as `pvb/kalshi.py`
+   (`python -m pvb kalshi`).
+2. Connect the modeling project through `data/integration/model_signals.csv`.
+3. Validate signals with the signal builder.
+4. Run the paper engine in dry-run mode.
+5. Only after team review, enable mock-position creation.
+6. Build a separate settlement process using verified actual results.
